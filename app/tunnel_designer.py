@@ -615,7 +615,8 @@ def profile_operation(s,body):
 
 def get(s,h,path,args):
     if path!='/api/tunnel-design':return False
-    fresh=args.get('new')==['1'] or not s.STATE.get('tunnel_design')
+    require_alignment = args.get('from_alignment') == ['1']
+    fresh=require_alignment or args.get('new')==['1'] or not s.STATE.get('tunnel_design')
     value=copy.deepcopy(default() if fresh else s.STATE['tunnel_design']);ident=args.get('model',[None])[0]
     if ident:
         import cad_api
@@ -626,12 +627,16 @@ def get(s,h,path,args):
     import cad_api
     value.update(context=cad_api.context(s),revision=cad_api.current(s)['revision'])
     axis=s.STATE.get('axis');value['active_alignment']=dict(name=axis.name,rows=axis.a.tolist(),point_ids=axis.point_ids) if axis is not None else None
+    if require_alignment and axis is None:
+        raise ValueError('No active alignment. Import an alignment and wait for the import to finish.')
     value['initial_step']=2 if value.get('model_id') else 0
     if fresh and not ident and axis is not None:
         try:
             value['design'],value['alignment_chainages_recalculated']=from_active_alignment(axis)
-            value.update(initial_step=2,initialized_from_alignment=True)
+            value.update(initial_step=1 if require_alignment else 2,initialized_from_alignment=True)
         except ValueError as exc:
+            if require_alignment:
+                raise
             # Keep a new design usable when a 3D-only centreline cannot be
             # represented by this plan/height editor.
             value['initialization_warning']=str(exc)

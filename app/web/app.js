@@ -197,7 +197,7 @@ class CloudScene{
  clearPointPages(){
   if(this.gl)for(const page of this.pointPages||[]){this.gl.deleteBuffer(page.buffer);this.bufferRadii.delete(page.buffer);}
   this.pointPages=[];this.pointPageBytes=0;this.pointPagesActive=false;this.inspectionId=null;
-  this.geometryRadius=Math.max(0,...this.bufferRadii.values());
+  this.geometryRadius=this.bufferRadii?Math.max(0,...this.bufferRadii.values()):0;
  }
  addPointPage(values){
   if(!this.gl)throw Error('WebGL is unavailable for pocket inspection.');

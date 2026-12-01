@@ -38,7 +38,7 @@ SELECTION=None
 def save():
     import job_api
     job_api.sync_active(sys.modules[__name__])
-    a=STATE['axis']; data={**STATE,'axis':{'rows':a.a.tolist(),'name':a.name} if a else None}
+    a=STATE['axis']; data={**STATE,'axis':{'rows':a.a.tolist(),'name':a.name,'point_ids':a.point_ids} if a else None}
     workflows.projects.atomic_json(WORK/'project.json',data)
 
 def start_empty():
