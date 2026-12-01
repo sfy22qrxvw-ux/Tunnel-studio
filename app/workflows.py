@@ -23,7 +23,7 @@ def serial(s, *, compact_history=False):
     if staged.STATE.get('inspection_result'):
         import inspection_api
         staged.STATE['inspection_result']=inspection_api.current(staged)
-    d=staged.STATE;a=d.get('axis');d['axis']={'rows':a.a.tolist(),'name':a.name} if a else None
+    d=staged.STATE;a=d.get('axis');d['axis']={'rows':a.a.tolist(),'name':a.name,'point_ids':a.point_ids} if a else None
     return json.loads(json.dumps(d,allow_nan=False))
 
 
@@ -225,6 +225,8 @@ def prepare_data(s,data):
     if d.get('axis'):
         try:
             a=d['axis'];rows=a['rows'];rows=[row if isinstance(row,dict) else dict(zip(['chainage','e','n','h','radius'],row)) for row in rows]
+            for row, point_id in zip(rows, a.get('point_ids') or []):
+                row['id'] = point_id
             d['axis']=Alignment(rows,str(a.get('name') or 'Imported alignment'))
         except (ValueError,KeyError,TypeError,IndexError) as exc:r.hold('alignment','Alignment',d['axis'],exc);d['axis']=None
     raw=d.get('job_items',[])
@@ -336,7 +338,7 @@ def prepare_data(s,data):
 
 def _commit_project(s,candidate,reset_view=True):
     """Install a candidate and its disk index together, rolling back on failure."""
-    encoded=dict(candidate);axis=encoded.get('axis');encoded['axis']={'rows':axis.a.tolist(),'name':axis.name} if axis else None
+    encoded=dict(candidate);axis=encoded.get('axis');encoded['axis']={'rows':axis.a.tolist(),'name':axis.name,'point_ids':axis.point_ids} if axis else None
     projects.validate_metadata(encoded)
     previous=dict(s.STATE);selection=getattr(s,'SELECTION',None);cad=getattr(s,'_cad_context_key',None)
     index=Path(s.WORK)/'project.json';backup=Path(s.WORK)/('project_switch_'+uuid.uuid4().hex+'.bak')

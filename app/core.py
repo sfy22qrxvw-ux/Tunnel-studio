@@ -33,10 +33,61 @@ def coordinate(row, key):
         if k in row: return finite_number(row[k], key)
     raise ValueError(f'Missing {key.upper()} coordinate column.')
 
+def alignment_file_rows(path, fallback_radius):
+    if path.suffix.lower() == '.xlsx':
+        from openpyxl import load_workbook
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            records = [row for row in workbook.active.values
+                       if any(value not in (None, '') for value in row)]
+        finally:
+            workbook.close()
+    else:
+        with path.open(encoding='utf-8-sig', newline='') as file:
+            sample = file.read(8192)
+            file.seek(0)
+            try:
+                dialect = csv.Sniffer().sniff(sample, delimiters=',;\t')
+            except csv.Error:
+                dialect = csv.excel
+            records = [row for row in csv.reader(file, dialect)
+                       if any(str(value).strip() for value in row)]
+    if not records:
+        raise ValueError('The alignment file is empty.')
+    records = [tuple(value.strip() if isinstance(value, str) else value for value in row) for row in records]
+    header = [str(value or '').strip().lower() for value in records[0]]
+    if set(header) & {'chainage', 'id', 'e', 'easting', 'x', 'n', 'northing', 'y', 'h', 'height', 'z', 'elevation'}:
+        records = records[1:]
+    elif all(len(row) >= 4 and all(value in (None, '') for value in row[4:]) for row in records):
+        header = ['id', 'e', 'n', 'h']
+    else:
+        raise ValueError('Use column headers for alignment data, or supply four columns in ID, E, N, H order.')
+    rows = [dict(zip(header, record)) for record in records]
+    supplied = any(row.get('chainage') not in (None, '') for row in rows)
+    previous = None
+    chainage = 0.0
+    for i, row in enumerate(rows, start=1):
+        try:
+            xy = coordinate(row, 'e'), coordinate(row, 'n')
+            coordinate(row, 'h')
+            if not supplied:
+                if previous is not None:
+                    chainage += math.dist(previous, xy)
+                row['chainage'] = chainage
+            else:
+                finite_number(row.get('chainage'), 'Chainage')
+            if row.get('radius') in (None, ''):
+                row['radius'] = 3 if fallback_radius in (None, '') else fallback_radius
+            previous = xy
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f'Alignment data row {i}: enter valid E, N, H and any supplied chainage values.') from exc
+    return rows
+
 class Alignment:
     def __init__(self, rows, name='alignment.csv'):
         if len(rows) < 2: raise ValueError('The alignment needs at least two rows.')
         self.name = name
+        self.point_ids = [str(row.get('id') or '').strip() for row in rows]
         self.a = np.asarray([[finite_number(r['chainage'],'Chainage'),coordinate(r,'e'),coordinate(r,'n'),coordinate(r,'h'),finite_number(r['radius'],'Radius')] for r in rows],float)
         if np.any(np.diff(self.a[:,0]) <= 0): raise ValueError('Alignment chainages must increase strictly in file order; station equations are not supported.')
         if np.any(self.a[:,4] <= 0): raise ValueError('All design radii must be positive.')
@@ -53,7 +104,7 @@ class Alignment:
         if path.suffix.lower() in ('.xml', '.landxml'):
             from landxml_alignment import rows
             return cls(rows(path, fallback_radius), path.name)
-        return cls(list(csv_rows(path)), path.name)
+        return cls(alignment_file_rows(path, fallback_radius), path.name)
 
     def _tree(self,ids):
         p=self.p[ids,:2]; q=p+self.d[ids,:2]

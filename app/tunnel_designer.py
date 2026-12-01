@@ -10,27 +10,22 @@ def default():
                 sections=[dict(start=0,end=20,first='p1',last='p1')],spacing=1,orientation='vertical',detail='balanced')
 
 def from_active_alignment(axis):
-    """Copy an active centreline into a new, independently editable design.
-
-    Designer chainage follows horizontal plan length. The active alignment and
-    its supplied station values remain unchanged; callers expose any station
-    recalculation to the user. A vertical-only segment needs the advanced sweep
-    modeller rather than a plan/height design.
-    """
+    """Copy the coordinates, stationing and heights into an editable design."""
     rows=np.asarray(axis.a,dtype=float)
     if rows.ndim!=2 or rows.shape[1]<5 or not 2<=len(rows)<=10000 or not np.isfinite(rows).all():
         raise ValueError('The active alignment needs two to 10,000 finite coordinate nodes.')
     lengths=np.linalg.norm(np.diff(rows[:,1:3],axis=0),axis=1)
     if np.any(lengths<1e-8):
         raise ValueError('The active alignment has a segment with no horizontal length. Edit its coordinates or use Advanced profile sweep.')
-    stations=np.r_[rows[0,0],rows[0,0]+np.cumsum(lengths)]
+    stations=rows[:,0]
     design=default();design.update(name=(str(axis.name)+' model')[:120],start=float(stations[0]),
         plan=np.column_stack([rows[:,1:3],np.zeros(len(rows))]).tolist(),
-        vertical=np.column_stack([stations,rows[:,3]]).tolist())
+        vertical=np.column_stack([stations,rows[:,3]]).tolist(),
+        station_intervals=np.diff(stations).tolist(), point_ids=list(axis.point_ids))
     if rows[0,4]>0:
         radius=float(rows[0,4]);design['profiles'][0].update(radius=radius,width=radius*2,height=radius*2)
     design['sections']=[dict(start=float(stations[0]),end=float(stations[-1]),first='p1',last='p1',type='constant')]
-    return design,not np.allclose(stations,rows[:,0],rtol=0,atol=1e-6)
+    return design,False
 
 def finite(value,label):return g.number(value,label)
 
@@ -51,13 +46,24 @@ def alignment(design):
     if vertical.ndim!=2 or vertical.shape[1]!=2 or not 2<=len(vertical)<=10000 or not np.isfinite(vertical).all():raise ValueError('Enter at least two chainage / height rows for this design.')
     if np.any(np.diff(vertical[:,0])<=0):raise ValueError('Vertical chainages must increase; each chainage has one height.')
     start=finite(design.get('start',0),'Start chainage');pieces=[];stations=[start]
-    for a,b in zip(plan[:-1],plan[1:]):
-        piece=segment(a[:2],b[:2],a[2]);pieces.append(piece);stations.append(stations[-1]+piece[0])
+    intervals = np.asarray(design.get('station_intervals', []), dtype=float)
+    if intervals.size and (intervals.shape != (len(plan)-1,) or not np.isfinite(intervals).all() or np.any(intervals <= 0)):
+        raise ValueError('Plan chainage intervals must be positive and match the plan segments.')
+    for i, (a,b) in enumerate(zip(plan[:-1],plan[1:])):
+        piece=segment(a[:2],b[:2],a[2]);pieces.append(piece)
+        stations.append(stations[-1] + (intervals[i] if intervals.size else piece[0]))
     stations=np.array(stations);end=float(stations[-1]);slopes=np.diff(vertical[:,1])/np.diff(vertical[:,0])
-    if vertical[0,0]>start+1e-7 or vertical[-1,0]<end-1e-7:raise ValueError(f'Height rows must cover the alignment from {start:.3f} to {end:.3f} m. Add heights at both ends.')
+    missing = []
+    if vertical[0,0] > start+1e-7:
+        missing.append(f'{start:.3f} m')
+    if vertical[-1,0] < end-1e-7:
+        missing.append(f'{end:.3f} m')
+    if missing:
+        raise ValueError(f'Height rows must cover the alignment from {start:.3f} to {end:.3f} m. '
+                         f'Enter an endpoint height at {" and ".join(missing)}.')
     def at(ch, side=None):
         if not start-1e-7<=ch<=end+1e-7:raise ValueError('Section chainage falls outside the horizontal alignment.')
-        i=max(0,min(len(pieces)-1,int(np.searchsorted(stations,ch,side='right')-1)));length,pos,tan=pieces[i];f=np.clip((ch-stations[i])/length,0,1)
+        i=max(0,min(len(pieces)-1,int(np.searchsorted(stations,ch,side='right')-1)));_,pos,tan=pieces[i];f=np.clip((ch-stations[i])/(stations[i+1]-stations[i]),0,1)
         xy=pos(f);direction=tan(f)
         if side is not None:
             node = min((i, i + 1), key=lambda idx: abs(stations[idx] - ch))
@@ -76,7 +82,8 @@ def alignment(design):
         centre=np.r_[xy,np.interp(ch,vertical[:,0],vertical[:,1])];right=np.array([direction[1],-direction[0],0.])
         if design.get('orientation','vertical')=='vertical':up=np.array([0.,0.,1.])
         else:
-            tangent=np.r_[direction,slopes[j]];tangent/=np.linalg.norm(tangent);up=np.cross(right,tangent);up/=np.linalg.norm(up)
+            grade=slopes[j]*(stations[i+1]-stations[i])/pieces[i][0]
+            tangent=np.r_[direction,grade];tangent/=np.linalg.norm(tangent);up=np.cross(right,tangent);up/=np.linalg.norm(up)
         return centre,right,up
     return stations,vertical,slopes,at
 
@@ -240,13 +247,15 @@ def alignment_preview(design):
         radius=abs(float(row[2]))
         if radius:
             angle=min(math.radians(.5),2*math.acos(max(-1,1-.002/radius)))
-            count=min(2048,max(2,math.ceil((stations[i+1]-stations[i])/radius/max(angle,1e-6))))
+            count=min(2048,max(2,math.ceil(segment(row[:2], design['plan'][i+1][:2], row[2])[0]/radius/max(angle,1e-6))))
             samples.extend(np.linspace(stations[i],stations[i+1],count+1))
     if len(samples)>50000:raise ValueError('This alignment has too much curve detail for one design. Split it into shorter designs.')
     samples=distinct_stations(samples)
     return dict(start=float(stations[0]),end=float(stations[-1]),horizontal_chainages=stations.tolist(),
                 vertical=vertical.tolist(),gradients_percent=(slopes*100).tolist(),
-                plan_chainages=samples.tolist(),plan=[at(x)[0].tolist() for x in samples])
+                plan_chainages=samples.tolist(),plan=[at(x)[0].tolist() for x in samples],
+                alignment_labels=[dict(id=label, point=at(ch)[0].tolist())
+                                  for ch, label in zip(stations, design.get('point_ids', [])) if label])
 
 class ModelRangeError(ValueError):
     """The selected range exceeds the model geometry budget."""
@@ -460,7 +469,7 @@ def build(design, *, vertex_budget=g.MAX_PROJECT_VERTICES, legacy_sampling=False
         value = g.geometry(points, value['faces'], solid=True, normalize_winding=False, shape='tunnel_junction')
         definition['end_offsets'] = end_offsets
     value.update(definition=definition, design_summary={k: v for k, v in info.items()
-                 if k not in ('rings', 'centres', 'profiles', 'plan', 'plan_chainages')})
+                 if k not in ('rings', 'centres', 'profiles', 'plan', 'plan_chainages', 'alignment_labels')})
     return value, info
 
 
@@ -616,7 +625,7 @@ def get(s,h,path,args):
     if 'design' not in value:value=dict(design=value,model_id=None)
     import cad_api
     value.update(context=cad_api.context(s),revision=cad_api.current(s)['revision'])
-    axis=s.STATE.get('axis');value['active_alignment']=dict(name=axis.name,rows=axis.a.tolist()) if axis is not None else None
+    axis=s.STATE.get('axis');value['active_alignment']=dict(name=axis.name,rows=axis.a.tolist(),point_ids=axis.point_ids) if axis is not None else None
     value['initial_step']=2 if value.get('model_id') else 0
     if fresh and not ident and axis is not None:
         try:

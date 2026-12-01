@@ -49,7 +49,7 @@ def public(s):
         d=o['data'];kind=o['kind'];points=[r[1:4] for r in d['rows']] if kind=='alignment' else d.get('outline',[])
         add(o['id'],kind,o['name'],points,visible=o.get('visible',True),source_id=d.get('source_id'),source_name=d.get('source_name'),editable=True,removable=True,summary=(str(len(points))+' nodes · '+('source points changed · stored alignment' if alignment_outdated(s,d) else 'tentative' if d.get('tentative') else 'scan-derived')) if kind=='alignment' else str(d['count'])+' full-density points · '+str(d['width'])+' m thickness')
     axis=s.STATE.get('axis')
-    if axis is not None:add('axis:active','active_alignment','Active chainage alignment · '+axis.name,axis.a[:,1:4].tolist(),summary='Estimated reference for chainage and radial comparison' if s.STATE.get('axis_provenance',{}).get('kind')=='scan_estimate' else 'Current alignment used for chainage and design analysis',editable=False,removable=False)
+    if axis is not None:add('axis:active','active_alignment','Active chainage alignment · '+axis.name,axis.a[:,1:4].tolist(),point_ids=axis.point_ids,summary='Estimated reference for chainage and radial comparison' if s.STATE.get('axis_provenance',{}).get('kind')=='scan_estimate' else 'Current alignment used for chainage and design analysis',editable=False,removable=False)
     for x in s.STATE.get('job_items',[]):
         if x.get('limit_box'):add('limit:'+x['id'],'limit_box','Limit box · '+x['name'],source_id=x['id'],source_name=x['name'],box=copy.deepcopy(x['limit_box']),summary='Hide outside '+('on' if x.get('limit_hide_outside',True) else 'off')+' · eye controls box outline',editable=True,removable=True)
     for o in s.STATE.get('structures',[]):

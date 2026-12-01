@@ -152,6 +152,31 @@
    drawSetupPickPreview();
    const layer=$('job-marker-labels');if(!layer||!this.markerLabels)return;
    const labels=this.labelButtons??=new Map(),visible=new Set();
+   const axis=window.SceneObjectsUI?.find('axis:active'), occupied=[];
+   if(axis?.visible!==false&&this.origin&&!setupState&&!deletedMode){
+    for(let i=0;i<(axis?.point_ids?.length||0);i++){
+     const id=axis.point_ids[i],point=axis.points[i];if(!id||!point)continue;
+     const p=this.projectLocal(point.map((v,j)=>v-this.origin[j]));if(!p)continue;
+     const x=(p[0]+1)*this.c.clientWidth/2,y=(1-p[1])*this.c.clientHeight/2;
+     if(x<0||x>=this.c.clientWidth||y<0||y>=this.c.clientHeight)continue;
+     const key='alignment:'+i;visible.add(key);
+     let node=labels.get(key);
+     if(!node){
+      node=document.createElement('div');node.className='job-target-marker';
+      const label=document.createElement('span');label.className='job-target-name';
+      node.append(label);labels.set(key,node);layer.append(node);
+     }
+     const left=x>this.c.clientWidth*.7;
+     node.firstElementChild.textContent=id;
+     node.title=id;
+     node.classList.toggle('target-label-left',left);
+     node.style.left=x+'px';node.style.top=y+'px';
+     const width=id.length*7+12, start=left?x-width:x, end=left?x:x+width;
+     const overlaps=occupied.some(r=>start<r.end&&end>r.start&&Math.abs(y-r.y)<17);
+     node.firstElementChild.style.visibility=overlaps?'hidden':'';
+     if(!overlaps)occupied.push({start,end,y});
+    }
+   }
    if(targetNameEdit&&!targetOwnerVisible(targetNameEdit.scanId))closeTargetName();
    for(const m of this.markerLabels){
     const p=this.projectLocal(m.p);if(!p)continue;

@@ -90,9 +90,9 @@
   openImport(pref);$('import-local-details').open=true;
   $('import-local-message').textContent=message;$('import-local-paths').focus();
  }
- async function importChoice(kind){
+ async function importChoice(kind,{direct=false}={}){
   if(busy)return;
-  const destination=$('import-destination').value;window.JobUI?.setImportDestination(destination);$('import-dialog').close();
+  const destination=direct?'':$('import-destination').value;window.JobUI?.setImportDestination(destination);if($('import-dialog').open)$('import-dialog').close();
   if(kind==='rtc360'){window.RTC360VisUI?.open();return;}
   if(kind==='cad'){window.CadUI?.importDialog('',destination);return;}
   const pickerIds={scan:'job-scan-files',model:'job-mesh-files',axis:'axis-file',rings:'rings-file'};
@@ -606,5 +606,5 @@
   open(mode){if(busy)return;setRegistrationMode(mode);if(openTool!==regFlow)viewTab('registration-flow');renderRegistrationPanel();},
   refresh:renderRegistrationPanel
  };
- window.TunnelRibbon={openMesh,registerMeasureGroup,exportProject:async()=>{await projectDialog('export');$('export-format').value='tstudio';$('export-format').dispatchEvent(new Event('change'));},openProjectPath,openProjectFile,releaseTool,sync,view:viewTab,activate:switchRibbon,export:(source)=>projectDialog('export',source),storage:()=>projectDialog('storage'),openImport,openLocalImport,closeTool,prepareTool,explainToolBlock,surfaceDrawerMode,registrationDrawerMode};switchRibbon('Home');document.body.classList.add('ribbon-ready','single-workspace','job-active','panel-hidden');closeTool();
+ window.TunnelRibbon={openMesh,registerMeasureGroup,exportProject:async()=>{await projectDialog('export');$('export-format').value='tstudio';$('export-format').dispatchEvent(new Event('change'));},openProjectPath,openProjectFile,releaseTool,sync,view:viewTab,activate:switchRibbon,export:(source)=>projectDialog('export',source),storage:()=>projectDialog('storage'),importAlignment:()=>importChoice('axis',{direct:true}),openImport,openLocalImport,closeTool,prepareTool,explainToolBlock,surfaceDrawerMode,registrationDrawerMode};switchRibbon('Home');document.body.classList.add('ribbon-ready','single-workspace','job-active','panel-hidden');closeTool();
 })();

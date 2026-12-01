@@ -291,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(asset_folder(WORK,'export')/'cleaned_scan.csv','text/csv','cleaned_scan.csv')
             if path=='/api/alignment-data':
                 axis=STATE.get('axis')
-                return self.send({'name':axis.name,'rows':axis.a.tolist()} if axis is not None else {'name':'','rows':[]})
+                return self.send({'name':axis.name,'rows':axis.a.tolist(),'point_ids':axis.point_ids} if axis is not None else {'name':'','rows':[]})
             if path=='/api/structures':
                 ready()
                 a=STATE['axis']; origin=a.a[len(a.a)//2,1:4].tolist()
