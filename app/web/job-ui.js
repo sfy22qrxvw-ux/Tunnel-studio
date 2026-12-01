@@ -163,12 +163,18 @@
      let node=labels.get(key);
      if(!node){
       node=document.createElement('div');node.className='job-target-marker';
-      const label=document.createElement('span');label.className='job-target-name';
+      const label=document.createElement('button');label.type='button';label.className='job-target-name';
+      label.onclick=event=>{
+       const rect=label.getBoundingClientRect();
+       const position=event.detail?event:{clientX:rect.left,clientY:rect.bottom};
+       window.CadUI?.useAlignmentNode(label.alignmentPoint,label.textContent,position);
+      };
       node.append(label);labels.set(key,node);layer.append(node);
      }
      const left=x>this.c.clientWidth*.7;
      node.firstElementChild.textContent=id;
-     node.title=id;
+     node.firstElementChild.alignmentPoint=point;
+     node.firstElementChild.title='Use '+id+' for drawing or a working plane';
      node.classList.toggle('target-label-left',left);
      node.style.left=x+'px';node.style.top=y+'px';
      const width=id.length*7+12, start=left?x-width:x, end=left?x:x+width;

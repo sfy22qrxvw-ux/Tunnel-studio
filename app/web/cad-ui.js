@@ -224,7 +224,7 @@
  function screenKey(){const s=J().cadScene();return JSON.stringify([s.target,s.scale,s.yaw,s.pitch,s.workPlaneView,J().cadOrigin(),canvas.clientWidth,canvas.clientHeight,model.revision]);}
  function index(){const key=screenKey(),refs=J().inventory().objects;if(snapCache?.key===key&&snapCache.refs===refs&&snapCache.alignment===snapSettings.alignment)return snapCache;const grid=new Map(),edges=[];const put=(x,y,row)=>{const k=Math.floor(x/24)+','+Math.floor(y/24);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(row);};
   const alignments=snapSettings.alignment&&!profileEdit()?(refs||[]).filter(o=>o.visible&&['alignment','active_alignment'].includes(o.kind)&&o.points?.length>1):[];
-  const references=alignments.map(o=>({id:o.id,vertices:o.points,reference:true}));
+  const references=alignments.map(o=>({id:o.id,vertices:o.points,pointIds:o.point_ids,reference:true}));
   function addEdge(object,a,b,arc=null){
    const pa=J().projectWorld(a),pb=J().projectWorld(b);if(!pa||!pb)return null;
    const row={a,b,pa,pb,object,arc,type:'edge'};edges.push(row);
@@ -254,7 +254,7 @@
     });
     continue;
    }
-   const p=o.vertices,pp=p.map(J().projectWorld);for(let i=0;i<p.length;i++){const q=pp[i];if(q&&q[0]>=-24&&q[1]>=-24&&q[0]<=canvas.clientWidth+24&&q[1]<=canvas.clientHeight+24)put(q[0],q[1],{point:p[i],pixel:q,type:'endpoint',object:o});}
+   const p=o.vertices,pp=p.map(J().projectWorld);for(let i=0;i<p.length;i++){const q=pp[i];if(q&&q[0]>=-24&&q[1]>=-24&&q[0]<=canvas.clientWidth+24&&q[1]<=canvas.clientHeight+24)put(q[0],q[1],{point:p[i],pixel:q,type:'endpoint',object:o,pointId:o.pointIds?.[i]});}
    if(o.centre){const q=J().projectWorld(o.centre);if(q)put(q[0],q[1],{point:o.centre,pixel:q,type:'centre',object:o});}
    for(const [a,b] of o.reference?M.edges(o):objectEdges(o)){
     const row=addEdge(o,p[a],p[b]);if(!row)continue;
@@ -282,7 +282,7 @@
   const first=profileEdit()&&command?.kind==='polyline'&&command.points.length>=3?command.points[0]:null;
   if(first&&!command.openRequired){use(first,'close outline');if(best)return best;}
   for(const c of candidates){
-   if(c.type!=='edge'&&snapSettings[c.type])use(c.point,c.type,c.object);
+   if(c.type!=='edge'&&snapSettings[c.type])use(c.point,c.pointId?'Alignment node '+c.pointId:c.type,c.object);
    if(c.type==='edge'){
     if(snapSettings.nearest){
      const t=M.segmentPixel(pixel,c.pa,c.pb).t;
@@ -458,6 +458,23 @@
     await acceptPoint(M.parse(text,command.lockPlane?command.frame:activeFrame(),command.points.at(-1)||null));
    }else{const aliases={l:'line',pl:'polyline',pline:'polyline','3dpoly':'polyline',c:'circle',a:'arc',rec:'rectangle',ex:'extrude',m:'move',co:'copy',tr:'trim',u:'undo',uc:'ucs',del:'delete'};const words=text.toLowerCase().split(/\s+/),key=aliases[words[0]]||words[0];lastCommand=text;await tool(key);}
   }catch(e){say(e.message,true);log('! '+e.message);}
+ }
+ function useAlignmentNode(point,id,event){
+  if(busy||pending||profileEdit()||window.TunnelDesigner?.isPicking())return;
+  if(command){
+   if(['line','polyline','point','pick','circle','arc','rectangle','move','copy'].includes(command.kind)){
+    guard(()=>acceptPoint(constrainPointer(point)));
+   }
+   return;
+  }
+  window.WorkspaceUI.showMenu(event,id,[
+   ['Draw line from this node',()=>guard(()=>{start('line');return acceptPoint(point);})],
+   ['Draw polyline from this node',()=>guard(()=>{start('polyline');return acceptPoint(point);})],
+   ['Set working plane origin here',()=>guard(()=>{
+    if(mode!=='Model'&&!enter('Model',{preserveView:true}))return;
+    frameDialog({...activeFrame(),origin:point,name:id+' work plane'});
+   })]
+  ]);
  }
  async function clickPoint(pixel){
   const geometry=snapped(pixel),sample=!geometry&&cloudSnapping()?J().cadCloudPoint(pixel):null;
@@ -791,6 +808,6 @@ if(kind==='alignment_setup')return window.AlignmentHub?.open();if(kind==='alignm
  titleBar.addEventListener('pointerdown',e=>{if(e.button!==0||dialog.classList.contains('detached-source'))return;const r=dialog.getBoundingClientRect();dialogDrag={x:e.clientX-r.left,y:e.clientY-r.top};titleBar.setPointerCapture(e.pointerId);e.preventDefault();});
  titleBar.addEventListener('pointermove',e=>{if(!dialogDrag)return;dialog.style.position='fixed';dialog.style.margin='0';dialog.style.left=Math.max(0,Math.min(innerWidth-dialog.offsetWidth,e.clientX-dialogDrag.x))+'px';dialog.style.top=Math.max(0,Math.min(innerHeight-50,e.clientY-dialogDrag.y))+'px';});
  for(const type of ['pointerup','pointercancel','lostpointercapture'])titleBar.addEventListener(type,()=>dialogDrag=null);
- window.CadUI={releaseViewLock,openProfile,profileEditing:profileEdit,drawPolyline:options=>start('polyline',options),finishDrawing:()=>guard(()=>finish()),workPlane:()=>workPlane(),showCloudReference:(options={})=>{if(mode!=='Model'&&!enter('Model',options))return false;$c('cad-cloud-reference').checked=true;J().draw();return true;},modelSpace:()=>mode==='Model',cloudReference:()=>mode!=='Model'||$c('cad-cloud-reference').checked,visibleBounds:()=>mode==='Model'?objects().filter(effectiveVisible).flatMap(boundsCorners):[],enter,observe,load,beforeDraw,afterDraw,select,selectedIds:(options={})=>mode==='Model'||options.includeInactive?[...selected]:[],clearSelected,properties,pick,menu,exportDialog,importDialog,refreshDestination:frameLabel,renderTree,remove,tool,command:()=>command,model:()=>model,cancel,preview:()=>preview};
+ window.CadUI={useAlignmentNode,releaseViewLock,openProfile,profileEditing:profileEdit,drawPolyline:options=>start('polyline',options),finishDrawing:()=>guard(()=>finish()),workPlane:()=>workPlane(),showCloudReference:(options={})=>{if(mode!=='Model'&&!enter('Model',options))return false;$c('cad-cloud-reference').checked=true;J().draw();return true;},modelSpace:()=>mode==='Model',cloudReference:()=>mode!=='Model'||$c('cad-cloud-reference').checked,visibleBounds:()=>mode==='Model'?objects().filter(effectiveVisible).flatMap(boundsCorners):[],enter,observe,load,beforeDraw,afterDraw,select,selectedIds:(options={})=>mode==='Model'||options.includeInactive?[...selected]:[],clearSelected,properties,pick,menu,exportDialog,importDialog,refreshDestination:frameLabel,renderTree,remove,tool,command:()=>command,model:()=>model,cancel,preview:()=>preview};
  load();
 })();
